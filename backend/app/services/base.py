@@ -15,6 +15,9 @@ class BaseModuleService:
     ACTION_RULES: dict[str, str] = {}
     NEGATIVE_ACTIONS: list[str] = []
     ACTION_HOLD = None
+    # LIST_FIELDS 之外的兼容字段：读取列表不展示，但登记时要保留（例如置信度
+    # 分值/来源），供新版接口和迁移回查使用。
+    EXTRA_FIELDS: list[str] = []
 
     def list_entries(
         self,
@@ -45,7 +48,7 @@ class BaseModuleService:
         return store.find(self.MODULE, entry_id)
 
     def create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
-        with store.edit(self.MODULE):
+        with store.edit_many(self.MODULE, *self.related_modules()):
             return self._create_entry(values)
 
     def _create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
@@ -58,6 +61,9 @@ class BaseModuleService:
         rows = store.rows(self.MODULE)
         entry = {"id": max((int(row.get("id", 0)) for row in rows), default=0) + 1}
         entry.update({field: values.get(field) for field in self.LIST_FIELDS})
+        entry.update({field: values.get(field) for field in self.EXTRA_FIELDS
+                      if values.get(field) is not None})
+        entry.update(self.persisted_extras(values))
         entry["status"] = self.STATUS_ORDER[0]
         entry["pending"] = True
         entry["abnormal"] = False
@@ -66,8 +72,12 @@ class BaseModuleService:
         return entry, []
 
     def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
-        with store.edit(self.MODULE):
+        with store.edit_many(self.MODULE, *self.related_modules()):
             return self._run_action(entry_id, action)
+
+    def related_modules(self) -> list[str]:
+        """需要和本模块同一事务读取/写入的其他模块；子类按业务覆盖。"""
+        return []
 
     def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
         entry = store.find(self.MODULE, entry_id)
@@ -84,6 +94,10 @@ class BaseModuleService:
             if any(row.get(field) == entry[field] and row['status'] == hold['source_status']
                    for row in store.rows(hold['source'])):
                 return None, hold['message']
+        verdict, message = self.before_action(entry, action, target)
+        if not verdict:
+            return None, message or f"{self.ENTITY}未执行{action}"
+        self.before_commit(entry, action, target)
         entry["status"] = target
         entry["pending"] = target not in ("已确认", self.STATUS_ORDER[-1])
         entry["abnormal"] = action in self.NEGATIVE_ACTIONS
@@ -112,3 +126,15 @@ class BaseModuleService:
 
     def after_action(self, entry, action):
         pass
+
+    def before_action(self, entry, action, target) -> tuple[bool, str]:
+        """动作落库前的业务校验；返回 (是否允许, 拒绝原因)。默认放行。"""
+        return True, ""
+
+    def before_commit(self, entry, action, target) -> None:
+        """动作获准后、落库前的补充写入（例如补登记快照）。默认不做。"""
+        return None
+
+    def persisted_extras(self, values: dict[str, Any]) -> dict[str, Any]:
+        """由子类补充要随记录落库的兼容字段（默认无）。"""
+        return {}

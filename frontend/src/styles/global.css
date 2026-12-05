@@ -251,3 +251,17 @@ h2 {
     max-height: 90dvh;
   }
 }
+
+/* 分值可用性回执提示：不可用时保留原文，不走自动办理。 */
+.receipt-notice {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid #b5832e;
+  border-radius: 6px;
+  background: #fbf6ec;
+  font-size: 13px;
+}

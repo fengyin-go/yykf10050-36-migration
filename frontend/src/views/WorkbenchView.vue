@@ -47,7 +47,7 @@
       </thead>
       <tbody>
         <tr v-for="row in rows" :key="String(row.id)" :data-testid="`row-${row.id}`" :data-status="String(row.status)">
-          <td v-for="column in meta.fields" :key="column">{{ row[column] ?? '—' }}</td>
+          <td v-for="column in meta.fields" :key="column">{{ displayValue(row, column) }}</td>
           <td>{{ row.status }}</td>
           <td class="row-actions">
             <button
@@ -69,6 +69,12 @@
         </tr>
       </tbody>
     </table></div>
+
+    <!-- 分值可用性回执按评估编号关联；不可用时提示原因并保留原文。 -->
+    <div v-if="receiptNotice" class="receipt-notice" data-testid="receipt-notice">
+      <strong>{{ receiptNotice.title }}</strong>
+      <span>{{ receiptNotice.detail }}</span>
+    </div>
 
     <div v-if="showCreate" class="modal-backdrop" data-testid="create-modal">
       <form class="modal" @submit.prevent="submitCreate">
@@ -103,13 +109,14 @@ import {
   moduleMeta,
   runAction as applyAction,
 } from '@/api/backend-service'
-import type { EntryRow } from '@/data/types'
+import type { ConfidenceReceipt, EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
 const rows = ref<EntryRow[]>([])
 const total = ref(0)
 const errorMessage = ref('')
+const receiptNotice = ref<{ title: string; detail: string } | null>(null)
 const filters = ref<Record<string, string>>({})
 const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
@@ -167,6 +174,7 @@ async function submitCreate() {
 
 async function runAction(action: string, row: EntryRow) {
   errorMessage.value = ''
+  receiptNotice.value = describeReceipt(row)
   try {
     const result = await applyAction(meta.key, Number(row.id), action)
     if (!result.ok) throw new Error(result.message)
@@ -174,6 +182,28 @@ async function runAction(action: string, row: EntryRow) {
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '操作失败'
   }
+}
+
+/** 复核/评估行附带回执时，给复核员一句“能不能按阈值办理”的提示。 */
+function describeReceipt(row: EntryRow): { title: string; detail: string } | null {
+  const receipt = row['分值可用性回执'] as ConfidenceReceipt | null | undefined
+  if (!receipt) return null
+  if (receipt['分值可用']) {
+    return { title: '分值可用', detail: `可按阈值办理（${receipt['置信度分值']}）。` }
+  }
+  return {
+    title: '分值不可用',
+    detail: `${receipt['原因'] ?? '无法使用分值办理'} 原文「${receipt['原始置信度文本'] ?? '—'}」保持不变，不按 0 分办理。`,
+  }
+}
+
+function displayValue(row: EntryRow, column: string): string {
+  const value = row[column]
+  if (value === null || value === undefined || value === '') {
+    // 老评估只有文本、新评估才有分值；分值缺失时显示“不可用”，绝不显示 0。
+    return column === '置信度分值' ? '不可用' : '—'
+  }
+  return String(value)
 }
 
 let requestNumber = 0

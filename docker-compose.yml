@@ -5,6 +5,14 @@ services:
       - "8000:8000"
     environment:
       - APP_ENV=local
+      # 置信度迁移随容器启动执行：先补回执，再分批回填。
+      # 需要人工控制节奏时把自动回填关掉，改用 python -m app.migrate_confidence。
+      - CONFIDENCE_BOOTSTRAP=${CONFIDENCE_BOOTSTRAP:-1}
+      - CONFIDENCE_BACKFILL_ON_STARTUP=${CONFIDENCE_BACKFILL_ON_STARTUP:-1}
+      - CONFIDENCE_BACKFILL_BATCH=${CONFIDENCE_BACKFILL_BATCH:-25}
+    volumes:
+      # 迁移状态与原值记录都在 SQLite 里，容器重建不能丢库。
+      - backend-runtime:/srv/app/runtime
   frontend:
     build: ./frontend
     ports:
@@ -14,3 +22,6 @@ services:
       VITE_PROXY_TARGET: http://backend:8000
     depends_on:
       - backend
+
+volumes:
+  backend-runtime:

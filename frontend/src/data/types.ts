@@ -5,7 +5,19 @@ export type EntryRow = {
   status: string
   pending: boolean
   abnormal: boolean
-  [field: string]: string | number | boolean
+  '分值可用性回执'?: ConfidenceReceipt | null
+  [field: string]: unknown
+}
+
+/** 按评估编号关联的分值可用性回执。 */
+export type ConfidenceReceipt = {
+  id: number | null
+  '评估编号': string
+  '分值可用': boolean
+  '回执状态': string
+  '置信度分值': number | null
+  '原始置信度文本': string | number | null
+  '原因': string | null
 }
 
 export type ModuleMeta = {
